@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fan Controller (BLE)</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--tx:#1c1e21;--mut:#6b7280;--ac:#2563eb;--on:#16a34a;--off:#9ca3af;--bd:#e5e7eb;--warn:#b45309;--bad:#dc2626}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#1a1d24;--tx:#e8eaed;--mut:#9aa0a6;--bd:#2a2e37}}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--tx);padding:16px}
+.wrap{max-width:480px;margin:auto;display:grid;gap:14px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:16px}
+h1{font-size:20px;margin:0 0 4px}.mut{color:var(--mut);font-size:13px}.ctr{text-align:center}
+.row{display:flex;gap:12px}.row>div{flex:1;text-align:center}
+.big{font-size:40px;font-weight:700}.unit{font-size:16px;color:var(--mut)}
+.pill{display:inline-block;padding:4px 12px;border-radius:99px;color:#fff;font-weight:600;background:var(--off)}
+.pill.on{background:var(--on)}
+.seg{display:flex;border:1px solid var(--bd);border-radius:10px;overflow:hidden;margin:8px 0}
+.seg button{flex:1;padding:10px 4px;border:0;background:transparent;color:var(--tx);font-size:15px;cursor:pointer}
+.seg button+button{border-left:1px solid var(--bd)}
+.seg button.act{background:var(--ac);color:#fff}
+.btn{width:100%;padding:14px;border:0;border-radius:10px;font-size:17px;font-weight:600;color:#fff;background:var(--ac);cursor:pointer}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+label{display:block;font-size:14px;margin-top:10px}
+label.chk{display:flex;gap:8px;align-items:flex-start;cursor:pointer}
+label.chk input{margin-top:3px}
+input[type=number],input[type=time]{width:100%;padding:10px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font-size:16px;font-family:inherit}
+.save{margin-top:12px;width:100%;padding:10px;border:1px solid var(--ac);background:transparent;color:var(--ac);border-radius:8px;font-size:15px;cursor:pointer}
+.save.sm{width:auto;flex:1;margin-top:0;font-size:14px;padding:9px 6px}
+.save.red{border-color:var(--bad);color:var(--bad)}
+.warn{color:var(--warn);font-size:13px;margin-top:8px;display:none}
+.note{color:var(--warn);font-size:13px;margin-top:6px}
+.alarm{display:none;background:var(--bad);color:#fff;border-radius:10px;padding:8px 12px;margin-bottom:12px;font-weight:600;text-align:center}
+.slot{border:1px solid var(--bd);border-radius:10px;padding:10px;margin-top:10px}
+.slot.dis{opacity:.55}
+.srow{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.srow+.srow{margin-top:8px}.srow input[type=time]{flex:1}
+.srow label{margin:0;display:flex;gap:6px;align-items:center;font-weight:600}
+.x{border:0;background:transparent;color:var(--mut);font-size:18px;cursor:pointer;padding:2px 6px}
+.chips{display:flex;gap:4px;margin-top:8px}
+.chips button{flex:1;padding:7px 0;border:1px solid var(--bd);border-radius:8px;background:transparent;color:var(--tx);font-size:13px;cursor:pointer}
+.chips button.act{background:var(--ac);border-color:var(--ac);color:#fff}
+canvas{width:100%;height:180px;display:block;margin-top:6px}
+.legend{display:flex;gap:14px;justify-content:center;font-size:12px;color:var(--mut);margin-top:4px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px;text-align:center}
+.stats div{background:var(--bg);border-radius:8px;padding:8px 2px}
+.stats b{display:block;font-size:16px}
+.evs{max-height:220px;overflow:auto;font-size:14px;margin-top:6px;border-top:1px solid var(--bd)}
+.evs div{padding:6px 0;border-bottom:1px solid var(--bd)}
+.btns{display:flex;gap:8px;margin-top:10px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- การเชื่อมต่อ -->
+  <div class="card">
+    <h1>🌀 ควบคุมพัดลม (Bluetooth)</h1>
+    <div class="mut" id="conn">ยังไม่ได้เชื่อมต่อ</div>
+    <div class="note" id="tsync"></div>
+    <button class="btn" id="btnConn" style="margin-top:10px" onclick="toggleConnect()">เชื่อมต่อ Bluetooth</button>
+    <label class="chk"><input type="checkbox" id="autoRe" checked> เชื่อมต่อใหม่อัตโนมัติเมื่อสัญญาณหลุด</label>
+    <div class="warn" id="warn">เบราว์เซอร์นี้ไม่รองรับ Web Bluetooth ให้ใช้ Chrome/Edge บน Android, Windows, macOS หรือแอป Bluefy บน iPhone</div>
+  </div>
+
+  <!-- สถานะ -->
+  <div class="card">
+    <div class="alarm" id="alarm">🔥 อุณหภูมิสูงเกินที่ตั้งไว้</div>
+    <div class="row">
+      <div><div class="mut">อุณหภูมิ</div><div class="big"><span id="t">--</span><span class="unit">°C</span></div></div>
+      <div><div class="mut">ความชื้น</div><div class="big"><span id="h">--</span><span class="unit">%</span></div></div>
+    </div>
+    <div class="ctr" style="margin-top:8px">พัดลม: <span id="fan" class="pill">OFF</span> <span class="mut" id="modeLbl"></span></div>
+    <div class="mut ctr" id="reason" style="margin-top:4px"></div>
+    <div class="mut ctr" id="today" style="margin-top:4px"></div>
+  </div>
+
+  <!-- โหมด -->
+  <div class="card">
+    <b>โหมด</b>
+    <div class="seg">
+      <button id="mAuto" onclick="setMode('AUTO')">อัตโนมัติ</button>
+      <button id="mSch" onclick="setMode('SCHED')">ตั้งเวลา</button>
+      <button id="mMan" onclick="setMode('MANUAL')">กดเอง</button>
+    </div>
+    <div id="manBox" style="display:none">
+      <button class="btn" id="fb" onclick="send('FAN:'+(S.fan?0:1))" disabled>เปิด/ปิดพัดลม</button>
+      <div class="mut" style="margin-top:12px">เปิดพัดลมแล้วปิดเองเมื่อครบเวลา</div>
+      <div class="seg">
+        <button onclick="setTimer(15)">15 น.</button>
+        <button onclick="setTimer(30)">30 น.</button>
+        <button onclick="setTimer(60)">1 ชม.</button>
+        <button onclick="setTimer(120)">2 ชม.</button>
+        <button onclick="setTimer(0)">ยกเลิก</button>
+      </div>
+      <div class="ctr" id="tmrLbl"></div>
+    </div>
+  </div>
+
+  <!-- ตั้งค่าอัตโนมัติ -->
+  <div class="card">
+    <b>ตั้งค่าอัตโนมัติ (ตามอุณหภูมิ)</b>
+    <label>เปิดพัดลมเมื่อ ≥ (°C)<input type="number" step="0.5" id="on" value="30"></label>
+    <label>ปิดพัดลมเมื่อ ≤ (°C)<input type="number" step="0.5" id="off" value="28"></label>
+    <div class="warn" id="thWarn">ค่า "ปิด" ต้องน้อยกว่าค่า "เปิด" (ห่างกันอย่างน้อย 0.5°C จะช่วยไม่ให้รีเลย์ติด-ดับถี่)</div>
+    <button class="save" onclick="saveTh()">บันทึก</button>
+  </div>
+
+  <!-- ตารางเวลา -->
+  <div class="card">
+    <b>⏰ ตั้งเวลาเปิด-ปิด (เป็นช่วง)</b>
+    <div class="mut" style="margin-top:4px">พัดลมจะเปิดในช่วงเวลาที่กำหนดเมื่ออยู่ในโหมด "ตั้งเวลา" ตั้งข้ามเที่ยงคืนได้ เช่น 22:00–06:00 (สูงสุด 6 ช่วง)</div>
+    <div id="slots"></div>
+    <button class="save" onclick="addSlot()">+ เพิ่มช่วงเวลา</button>
+    <label class="chk"><input type="checkbox" id="schT" onchange="send('SCHT:'+(this.checked?1:0))"> ในช่วงเวลาที่ตั้ง ให้เปิดเฉพาะตอนที่อุณหภูมิถึงเกณฑ์ (ใช้ค่าจาก "ตั้งค่าอัตโนมัติ")</label>
+    <button class="btn" style="margin-top:12px" onclick="saveSched()">บันทึกตารางเวลาไปที่บอร์ด</button>
+    <div class="mut ctr" id="schMsg" style="margin-top:8px"></div>
+    <button class="save" onclick="syncTime(true)">🕒 ซิงก์เวลาบอร์ดกับโทรศัพท์</button>
+  </div>
+
+  <!-- ประวัติ -->
+  <div class="card">
+    <b>📈 ประวัติข้อมูล</b>
+    <div class="seg" id="rng">
+      <button class="act" onclick="setRange(36e5,this)">1 ชม.</button>
+      <button onclick="setRange(216e5,this)">6 ชม.</button>
+      <button onclick="setRange(864e5,this)">24 ชม.</button>
+      <button onclick="setRange(6048e5,this)">7 วัน</button>
+    </div>
+    <canvas id="chart"></canvas>
+    <div class="legend"><span><i style="background:#ef4444"></i>อุณหภูมิ</span><span><i style="background:#3b82f6"></i>ความชื้น</span><span><i style="background:rgba(22,163,74,.35)"></i>พัดลมเปิด</span></div>
+    <div class="stats">
+      <div><span class="mut">เฉลี่ย</span><b id="stAvg">--</b></div>
+      <div><span class="mut">ต่ำสุด</span><b id="stMin">--</b></div>
+      <div><span class="mut">สูงสุด</span><b id="stMax">--</b></div>
+      <div><span class="mut">พัดลมเปิด</span><b id="stOn">--</b></div>
+    </div>
+    <div style="margin-top:14px"><b>เหตุการณ์ล่าสุด</b></div>
+    <div class="evs" id="evs"></div>
+    <div class="btns">
+      <button class="save sm" onclick="exportData()">⬇ ข้อมูล CSV</button>
+      <button class="save sm" onclick="exportEvents()">⬇ เหตุการณ์ CSV</button>
+      <button class="save sm red" onclick="clearLog()">ลบประวัติ</button>
+    </div>
+    <div class="mut" style="margin-top:8px">บันทึกทุก 1 นาทีและทุกครั้งที่พัดลมเปิด/ปิด ขณะเปิดหน้านี้และเชื่อมต่ออยู่ เก็บย้อนหลัง 7 วันในเบราว์เซอร์นี้</div>
+  </div>
+
+  <!-- แจ้งเตือน -->
+  <div class="card">
+    <b>🔔 แจ้งเตือน</b>
+    <label class="chk"><input type="checkbox" id="alOn" onchange="saveAlarm()"> แจ้งเตือนเมื่ออุณหภูมิสูง</label>
+    <label>เมื่ออุณหภูมิ ≥ (°C)<input type="number" step="0.5" id="alT" value="35" onchange="saveAlarm()"></label>
+  </div>
+
+</div>
+
+<script>
+const SERVICE='4fafc201-1fb5-459e-8fcc-c5c9c331914b';
+const STATUS ='beb5483e-36e1-4688-b7f5-ea07361b26a8';
+const COMMAND='beb5483e-36e1-4688-b7f5-ea07361b26a9';
+const SCHED  ='beb5483e-36e1-4688-b7f5-ea07361b26aa';
+const DAYS=['อา','จ','อ','พ','พฤ','ศ','ส'], MAX_SLOTS=6;
+const MODE_NAME=['กดเอง','อัตโนมัติ','ตั้งเวลา'];
+const REASON={M:'สั่งงานเอง',T:'เปิดแบบจับเวลา',A:'ควบคุมตามอุณหภูมิ',S:'อยู่ในช่วงเวลาที่ตั้งไว้',O:'อยู่นอกช่วงเวลาที่ตั้งไว้',W:'รอซิงก์เวลาจากโทรศัพท์',E:'อ่านค่าเซนเซอร์ไม่ได้'};
+const SAMPLE_MS=60000, KEEP_MS=7*864e5, GAP_MS=5*60000;
+
+let dev=null, cmdChar=null, schChar=null;
+let S={got:false,ok:false,fan:false,mode:1};
+let thInit=false, schInit=false, slots=[], userDisc=false, reTries=0, range=36e5, tmrLeft=0, lastNotif=0;
+const $=id=>document.getElementById(id);
+
+if(!navigator.bluetooth){ $('warn').style.display='block'; $('btnConn').disabled=true; }
+
+/* ---------- เก็บข้อมูลในเบราว์เซอร์ ---------- */
+const LS={
+  get(k,d){ try{ const v=localStorage.getItem(k); return v?JSON.parse(v):d; }catch(e){ return d; } },
+  set(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }
+};
+let LOG=LS.get('fanlog_v1',{s:[],e:[]});   // s:[เวลา,อุณหภูมิ,ความชื้น,พัดลม]  e:[เวลา,ข้อความ]
+let saveT=null;
+function persist(){ clearTimeout(saveT); saveT=setTimeout(()=>LS.set('fanlog_v1',LOG),1500); }
+function prune(){
+  const cut=Date.now()-KEEP_MS;
+  while(LOG.s.length && LOG.s[0][0]<cut) LOG.s.shift();
+  if(LOG.e.length>500) LOG.e.splice(0,LOG.e.length-500);
+}
+function logEvent(txt){ LOG.e.push([Date.now(),txt]); prune(); persist(); renderEvents(); }
+function logSample(){
+  if(!S.ok) return;
+  const now=Date.now(), last=LOG.s[LOG.s.length-1];
+  const fanChanged=last && last[3]!==(S.fan?1:0);
+  if(!last || now-last[0]>=SAMPLE_MS || fanChanged){
+    LOG.s.push([now,+S.temp.toFixed(1),+S.hum.toFixed(0),S.fan?1:0]);
+    prune(); persist(); renderHistory();
+  }
+}
+window.addEventListener('beforeunload',()=>LS.set('fanlog_v1',LOG));
+
+/* ---------- รับสถานะจากบอร์ด ---------- */
+// รูปแบบ: temp,hum,fan,mode,on,off,timeOk,timerSec,schedTemp,reason
+function parse(txt){
+  const p=txt.trim().split(','), prev=S, t=parseFloat(p[0]);
+  S={got:true, ok:!isNaN(t), temp:t, hum:parseFloat(p[1]), fan:p[2]==='1', mode:parseInt(p[3])||0,
+     on:parseFloat(p[4]), off:parseFloat(p[5]), timeOk:p[6]==='1', timer:parseInt(p[7])||0,
+     schT:p[8]==='1', reason:p[9]||'', v2:p.length>=10};
+  if(prev.got){
+    if(prev.fan!==S.fan) logEvent('พัดลม'+(S.fan?'เปิด':'ปิด')+(REASON[S.reason]?' — '+REASON[S.reason]:''));
+    if(prev.mode!==S.mode) logEvent('เปลี่ยนเป็นโหมด'+MODE_NAME[S.mode]);
+  }
+  tmrLeft=S.timer;
+  logSample(); checkAlarm(); draw();
+}
+function draw(){
+  $('t').textContent=S.ok?S.temp.toFixed(1):'--';
+  $('h').textContent=S.ok?S.hum.toFixed(0):'--';
+  const f=$('fan'); f.textContent=S.fan?'ON':'OFF'; f.className='pill'+(S.fan?' on':'');
+  ['mMan','mAuto','mSch'].forEach((id,i)=>$(id).className=(S.got&&S.mode===i)?'act':'');
+  $('modeLbl').textContent=S.got?'· โหมด'+MODE_NAME[S.mode]:'';
+  $('reason').textContent=S.got&&REASON[S.reason]?REASON[S.reason]:'';
+  const man=S.got&&S.mode===0;
+  $('manBox').style.display=man?'block':'none';
+  $('fb').disabled=!man||!cmdChar;
+  if(!thInit && S.on){ $('on').value=S.on; $('off').value=S.off; thInit=true; }
+  if(!schInit && S.v2){ $('schT').checked=S.schT; schInit=true; }
+  $('tsync').textContent=(cmdChar&&S.v2&&!S.timeOk)?'⚠️ บอร์ดยังไม่รู้เวลาปัจจุบัน กด "ซิงก์เวลา" ด้านล่าง':'';
+  drawTimer(); drawToday();
+}
+
+/* ---------- ส่งคำสั่ง (เข้าคิว ป้องกัน GATT ชนกัน) ---------- */
+let q=Promise.resolve();
+function gatt(fn){ const r=q.then(fn); q=r.catch(()=>{}); return r; }
+function send(cmd){
+  if(!cmdChar) return Promise.resolve(false);
+  return gatt(()=>cmdChar.writeValue(new TextEncoder().encode(cmd)))
+    .then(()=>true, e=>{ $('conn').textContent='ส่งคำสั่งไม่สำเร็จ: '+e.message; return false; });
+}
+function setMode(m){
+  send('MODE:'+m);
+  if(m==='SCHED' && !slots.some(s=>s.en)) $('schMsg').textContent='ยังไม่มีช่วงเวลาที่เปิดใช้ พัดลมจะไม่ทำงานในโหมดนี้';
+}
+function saveTh(){
+  const on=parseFloat($('on').value), off=parseFloat($('off').value);
+  if(isNaN(on)||isNaN(off)||off>=on){ $('thWarn').style.display='block'; return; }
+  $('thWarn').style.display='none';
+  send('TH:'+on+','+off).then(ok=>ok&&logEvent('ตั้งเกณฑ์อุณหภูมิ เปิด ≥ '+on+'°C / ปิด ≤ '+off+'°C'));
+}
+function setTimer(m){
+  send('TIMER:'+m).then(ok=>ok&&logEvent(m?'ตั้งจับเวลา เปิด '+m+' นาทีแล้วปิด':'ยกเลิกการจับเวลา'));
+}
+function fmtDur(s){
+  const h=Math.floor(s/3600), m=Math.floor(s%3600/60), x=s%60;
+  return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0');
+}
+function drawTimer(){ $('tmrLbl').textContent=tmrLeft>0?'⏱ จะปิดในอีก '+fmtDur(tmrLeft):''; }
+setInterval(()=>{ if(tmrLeft>0){ tmrLeft--; drawTimer(); } },1000);
+
+function localSecs(){ const d=new Date(); return Math.floor(d.getTime()/1000)-d.getTimezoneOffset()*60; }
+async function syncTime(manual){
+  const ok=await send('TIME:'+localSecs());
+  if(manual) $('schMsg').textContent=ok?'✅ ซิงก์เวลาแล้ว':'ต้องเชื่อมต่อบอร์ดก่อน';
+}
+
+/* ---------- ตารางเวลา ---------- */
+const hm=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+const toMin=v=>{ const [h,m]=v.split(':').map(Number); return h*60+m; };
+function dirty(){ $('schMsg').textContent='มีการแก้ไขที่ยังไม่ได้บันทึกไปที่บอร์ด'; }
+function addSlot(){
+  if(slots.length>=MAX_SLOTS){ $('schMsg').textContent='ตั้งได้สูงสุด '+MAX_SLOTS+' ช่วง'; return; }
+  slots.push({en:1,s:8*60,e:17*60,d:127}); dirty(); renderSlots();
+}
+function renderSlots(){
+  const box=$('slots'); box.innerHTML='';
+  if(!slots.length){ box.innerHTML='<div class="mut ctr" style="margin:12px 0">ยังไม่มีช่วงเวลา</div>'; return; }
+  slots.forEach((sl,i)=>{
+    const el=document.createElement('div'); el.className='slot'+(sl.en?'':' dis');
+    el.innerHTML=`<div class="srow"><label><input type="checkbox" ${sl.en?'checked':''}> ช่วงที่ ${i+1}</label><button class="x" title="ลบ">✕</button></div>
+      <div class="srow"><input type="time" value="${hm(sl.s)}"><span>ถึง</span><input type="time" value="${hm(sl.e)}"></div>
+      <div class="chips">${DAYS.map((d,j)=>`<button class="${(sl.d>>j)&1?'act':''}">${d}</button>`).join('')}</div>
+      ${sl.e<sl.s?'<div class="mut" style="margin-top:6px">🌙 ข้ามเที่ยงคืน (ปิดในเช้าวันถัดไป)</div>':''}
+      ${sl.e===sl.s?'<div class="note">เวลาเริ่มและสิ้นสุดต้องไม่เท่ากัน</div>':''}`;
+    const cb=el.querySelector('input[type=checkbox]');
+    const [ts,te]=el.querySelectorAll('input[type=time]');
+    cb.onchange=()=>{ sl.en=cb.checked?1:0; dirty(); renderSlots(); };
+    ts.onchange=()=>{ if(ts.value){ sl.s=toMin(ts.value); dirty(); renderSlots(); } };
+    te.onchange=()=>{ if(te.value){ sl.e=toMin(te.value); dirty(); renderSlots(); } };
+    el.querySelector('.x').onclick=()=>{ slots.splice(i,1); dirty(); renderSlots(); };
+    el.querySelectorAll('.chips button').forEach((b,j)=>b.onclick=()=>{ sl.d^=1<<j; dirty(); renderSlots(); });
+    box.appendChild(el);
+  });
+}
+async function saveSched(){
+  const msg=t=>$('schMsg').textContent=t;
+  if(!cmdChar) return msg('ต้องเชื่อมต่อบอร์ดก่อน');
+  if(!schChar) return msg('เฟิร์มแวร์บนบอร์ดยังไม่รองรับการตั้งเวลา ให้อัปโหลดโค้ด ESP32 เวอร์ชันใหม่');
+  for(const [i,sl] of slots.entries()){
+    if(sl.s===sl.e) return msg('ช่วงที่ '+(i+1)+': เวลาเริ่มและสิ้นสุดต้องไม่เท่ากัน');
+    if(!sl.d) return msg('ช่วงที่ '+(i+1)+': เลือกอย่างน้อย 1 วัน');
+  }
+  msg('กำลังบันทึก...');
+  let ok=await send('SCHN:'+slots.length);
+  for(const [i,sl] of slots.entries()) ok=(await send(`SCH:${i},${sl.en},${sl.s},${sl.e},${sl.d}`))&&ok;
+  if(!ok) return msg('บันทึกไม่สำเร็จ ลองอีกครั้ง');
+  await loadSched();
+  msg('✅ บันทึกแล้ว '+slots.length+' ช่วง'+(S.mode!==2&&slots.length?' — อย่าลืมเลือกโหมด "ตั้งเวลา"':''));
+  logEvent('บันทึกตารางเวลา: '+(slots.filter(s=>s.en).map(s=>hm(s.s)+'–'+hm(s.e)).join(', ')||'ไม่มีช่วงที่เปิดใช้'));
+}
+async function loadSched(){
+  if(!schChar) return;
+  try{
+    const txt=new TextDecoder().decode(await gatt(()=>schChar.readValue())).trim();
+    slots=txt?txt.split(';').filter(Boolean).map(r=>{ const [en,s,e,d]=r.split(',').map(Number); return {en,s,e,d}; }):[];
+    renderSlots();
+  }catch(e){}
+}
+
+/* ---------- เชื่อมต่อ / หลุด / ต่อใหม่ ---------- */
+const onStatus=e=>parse(new TextDecoder().decode(e.target.value));
+async function toggleConnect(){
+  if(dev && dev.gatt.connected){ userDisc=true; dev.gatt.disconnect(); return; }
+  try{
+    $('conn').textContent='กำลังค้นหาอุปกรณ์...';
+    dev=await navigator.bluetooth.requestDevice({filters:[{services:[SERVICE]}]});
+    dev.addEventListener('gattserverdisconnected',onDisc);
+    await setup();
+  }catch(e){ $('conn').textContent='เชื่อมต่อไม่สำเร็จ: '+e.message; }
+}
+async function setup(){
+  $('conn').textContent='กำลังเชื่อมต่อ...';
+  const server=await dev.gatt.connect();
+  const svc=await server.getPrimaryService(SERVICE);
+  const st=await svc.getCharacteristic(STATUS);
+  cmdChar=await svc.getCharacteristic(COMMAND);
+  try{ schChar=await svc.getCharacteristic(SCHED); }catch(e){ schChar=null; }
+  st.addEventListener('characteristicvaluechanged',onStatus);
+  await st.startNotifications();
+  userDisc=false; reTries=0;
+  $('conn').textContent='เชื่อมต่อแล้ว: '+(dev.name||'FanController');
+  $('btnConn').textContent='ตัดการเชื่อมต่อ';
+  logEvent('เชื่อมต่อบอร์ดแล้ว');
+  await syncTime(false);
+  parse(new TextDecoder().decode(await gatt(()=>st.readValue())));
+  await loadSched();
+  if(!schChar) $('schMsg').textContent='เฟิร์มแวร์บนบอร์ดยังไม่รองรับการตั้งเวลา ให้อัปโหลดโค้ด ESP32 เวอร์ชันใหม่';
+}
+function onDisc(){
+  cmdChar=null; schChar=null; thInit=false; schInit=false; tmrLeft=0;
+  S={got:false,ok:false,fan:false,mode:1};
+  $('btnConn').textContent='เชื่อมต่อ Bluetooth';
+  draw(); renderHistory();
+  logEvent(userDisc?'ตัดการเชื่อมต่อ':'การเชื่อมต่อหลุด');
+  if(!userDisc && $('autoRe').checked) reconnect();
+  else $('conn').textContent=userDisc?'ตัดการเชื่อมต่อแล้ว':'หลุดการเชื่อมต่อ';
+}
+async function reconnect(){
+  if(reTries>=10){ reTries=0; $('conn').textContent='เชื่อมต่อใหม่ไม่สำเร็จ กดปุ่มเพื่อลองอีกครั้ง'; return; }
+  reTries++;
+  $('conn').textContent=`หลุดการเชื่อมต่อ กำลังลองใหม่ (${reTries}/10)...`;
+  await new Promise(r=>setTimeout(r,3000));
+  if(userDisc || !dev || dev.gatt.connected) return;
+  try{ await setup(); }catch(e){ reconnect(); }
+}
+
+/* ---------- แจ้งเตือน ---------- */
+const AL=LS.get('fan_alarm',{on:false,t:35});
+$('alOn').checked=AL.on; $('alT').value=AL.t;
+function saveAlarm(){
+  LS.set('fan_alarm',{on:$('alOn').checked,t:parseFloat($('alT').value)||35});
+  if($('alOn').checked && 'Notification' in window && Notification.permission==='default') Notification.requestPermission();
+  checkAlarm();
+}
+function checkAlarm(){
+  const lim=parseFloat($('alT').value);
+  const hot=$('alOn').checked && S.ok && S.temp>=lim;
+  $('alarm').style.display=hot?'block':'none';
+  if(hot && Date.now()-lastNotif>10*60000){
+    lastNotif=Date.now();
+    logEvent('แจ้งเตือน: อุณหภูมิ '+S.temp.toFixed(1)+'°C');
+    try{ if('Notification' in window && Notification.permission==='granted') new Notification('อุณหภูมิสูง',{body:'ตอนนี้ '+S.temp.toFixed(1)+'°C'}); }catch(e){}
+    if(navigator.vibrate) navigator.vibrate([200,100,200]);
+  }
+}
+
+/* ---------- ประวัติ / กราฟ / สถิติ ---------- */
+function setRange(ms,btn){
+  range=ms; document.querySelectorAll('#rng button').forEach(b=>b.className=b===btn?'act':'');
+  renderHistory();
+}
+function fanOnMs(rows){
+  let ms=0;
+  for(let i=1;i<rows.length;i++) if(rows[i-1][3]) ms+=Math.min(rows[i][0]-rows[i-1][0],GAP_MS);
+  const last=rows[rows.length-1];
+  if(last && last[3] && cmdChar) ms+=Math.min(Date.now()-last[0],GAP_MS);
+  return ms;
+}
+function fmtHM(ms){ const m=Math.round(ms/60000); return m<60?m+' นาที':Math.floor(m/60)+' ชม. '+(m%60)+' น.'; }
+function drawToday(){
+  const d=new Date(); d.setHours(0,0,0,0);
+  const rows=LOG.s.filter(r=>r[0]>=d.getTime());
+  $('today').textContent=rows.length?'วันนี้พัดลมเปิดรวม '+fmtHM(fanOnMs(rows)):'';
+}
+function renderHistory(){
+  const from=Date.now()-range, rows=LOG.s.filter(r=>r[0]>=from), tv=rows.map(r=>r[1]);
+  $('stAvg').textContent=tv.length?(tv.reduce((a,b)=>a+b,0)/tv.length).toFixed(1)+'°':'--';
+  $('stMin').textContent=tv.length?Math.min(...tv).toFixed(1)+'°':'--';
+  $('stMax').textContent=tv.length?Math.max(...tv).toFixed(1)+'°':'--';
+  $('stOn').textContent=rows.length?fmtHM(fanOnMs(rows)):'--';
+  drawChart(rows); drawToday();
+}
+function drawChart(rows){
+  const c=$('chart'), dpr=window.devicePixelRatio||1, W=c.clientWidth||320, H=180;
+  c.width=W*dpr; c.height=H*dpr;
+  const g=c.getContext('2d'); g.scale(dpr,dpr); g.clearRect(0,0,W,H);
+  const cs=getComputedStyle(document.documentElement);
+  const mut=cs.getPropertyValue('--mut').trim(), bd=cs.getPropertyValue('--bd').trim();
+  const L=36,R=34,T=8,B=20,pw=W-L-R,ph=H-T-B,t1=Date.now(),t0=t1-range;
+  g.font='11px system-ui'; g.fillStyle=mut;
+  if(!rows.length){ g.textAlign='center'; g.fillText('ยังไม่มีข้อมูลในช่วงนี้',W/2,H/2); return; }
+  let lo=Math.min(...rows.map(r=>r[1])), hi=Math.max(...rows.map(r=>r[1]));
+  lo=Math.floor(lo)-1; hi=Math.ceil(hi)+1;
+  const X=t=>L+(t-t0)/range*pw, YT=v=>T+ph-(v-lo)/(hi-lo)*ph, YH=v=>T+ph-v/100*ph;
+  g.fillStyle='rgba(22,163,74,.18)';
+  rows.forEach((r,i)=>{ if(!r[3]) return;
+    const end=i+1<rows.length?rows[i+1][0]:(cmdChar?t1:r[0]+SAMPLE_MS);
+    const b=Math.min(end,r[0]+GAP_MS);
+    g.fillRect(X(r[0]),T,Math.max(1,X(b)-X(r[0])),ph);
+  });
+  g.strokeStyle=bd; g.lineWidth=1; g.fillStyle=mut;
+  for(let k=0;k<=4;k++){
+    const y=T+ph*k/4;
+    g.beginPath(); g.moveTo(L,y); g.lineTo(L+pw,y); g.stroke();
+    g.textAlign='right'; g.fillText((hi-(hi-lo)*k/4).toFixed(1),L-4,y+4);
+    g.textAlign='left'; g.fillText((100-25*k)+'%',L+pw+4,y+4);
+  }
+  g.textAlign='center';
+  for(let k=0;k<=4;k++){
+    const d=new Date(t0+range*k/4);
+    const s=range>864e5?d.toLocaleDateString('th-TH',{day:'numeric',month:'short'}):d.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'});
+    g.textAlign=k===0?'left':k===4?'right':'center';
+    g.fillText(s,L+pw*k/4,H-5);
+  }
+  const line=(idx,Y,col)=>{
+    g.strokeStyle=col; g.lineWidth=1.8; g.beginPath();
+    rows.forEach((r,i)=>{ const x=X(r[0]),y=Y(r[idx]);
+      if(i===0||r[0]-rows[i-1][0]>GAP_MS) g.moveTo(x,y); else g.lineTo(x,y); });
+    g.stroke();
+  };
+  line(2,YH,'#3b82f6'); line(1,YT,'#ef4444');
+}
+const esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const fmtTime=t=>new Date(t).toLocaleString('th-TH',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+function renderEvents(){
+  const ev=LOG.e.slice(-100).reverse();
+  $('evs').innerHTML=ev.length?ev.map(([t,x])=>`<div><span class="mut">${fmtTime(t)}</span> · ${esc(x)}</div>`).join(''):'<div class="mut">ยังไม่มีเหตุการณ์</div>';
+}
+
+/* ---------- ส่งออก / ลบ ---------- */
+const iso=t=>{ const d=new Date(t),p=n=>String(n).padStart(2,'0');
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
+function dl(name,text){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob(['\ufeff'+text],{type:'text/csv;charset=utf-8'}));
+  a.download=name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+function exportData(){
+  dl('fan-data.csv','เวลา,อุณหภูมิ(°C),ความชื้น(%),พัดลม\n'+LOG.s.map(r=>`${iso(r[0])},${r[1]},${r[2]},${r[3]?'ON':'OFF'}`).join('\n'));
+}
+function exportEvents(){
+  dl('fan-events.csv','เวลา,เหตุการณ์\n'+LOG.e.map(([t,x])=>`${iso(t)},"${x.replace(/"/g,'""')}"`).join('\n'));
+}
+function clearLog(){
+  if(!confirm('ลบประวัติทั้งหมดในเบราว์เซอร์นี้?')) return;
+  LOG={s:[],e:[]}; LS.set('fanlog_v1',LOG); renderHistory(); renderEvents();
+}
+
+/* ---------- เริ่มต้น ---------- */
+renderSlots(); renderEvents(); renderHistory(); draw();
+setInterval(renderHistory,60000);
+window.addEventListener('resize',renderHistory);
+</script>
+</body>
+</html>
